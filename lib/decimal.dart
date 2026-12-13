@@ -234,6 +234,29 @@ class Decimal implements Comparable<Decimal> {
   /// ```
   Decimal round({int scale = 0}) => _roundToScale(scale, _Rounding.halfUp);
 
+  /// Returns the [Decimal] value closest to this number, breaking ties by
+  /// rounding to the nearest even digit (half-to-even / banker's rounding).
+  ///
+  /// When equidistant from two neighbors, rounds to the one whose last retained
+  /// digit is even: `(2.5).roundHalfEven() == 2`, `(3.5).roundHalfEven() == 4`,
+  /// `(-2.5).roundHalfEven() == -2`, and `(-3.5).roundHalfEven() == -4`.
+  ///
+  /// An optional [scale] value can be provided as parameter to indicate the
+  /// digit used as reference for the operation.
+  ///
+  /// ```
+  /// Decimal.parse('2.5').roundHalfEven(); // 2 (vs round() == 3)
+  /// Decimal.parse('3.5').roundHalfEven(); // 4
+  ///
+  /// var x = Decimal.parse('123.445');
+  /// x.roundHalfEven(); // 123
+  /// x.roundHalfEven(scale: 1); // 123.4
+  /// x.roundHalfEven(scale: 2); // 123.44 (vs round(scale: 2) == 123.45)
+  /// Decimal.parse('25').roundHalfEven(scale: -1); // 20 (vs round(scale: -1) == 30)
+  /// ```
+  Decimal roundHalfEven({int scale = 0}) =>
+      _roundToScale(scale, _Rounding.halfEven);
+
   // A [Decimal] is `_value * 10^-_scale`. Rounding to [scale] fractional places
   // just drops the low `_scale - scale` digits of the significand under the
   // given rounding [mode], so there is no [Rational] and no gcd on this path.
@@ -244,14 +267,21 @@ class Decimal implements Comparable<Decimal> {
     final r = _value.remainder(divisor);
     if (r != BigInt.zero) {
       final negative = _value.isNegative;
-      if (mode == _Rounding.floor) {
-        if (negative) q -= _i1;
-      } else if (mode == _Rounding.ceil) {
-        if (!negative) q += _i1;
-      } else if (mode == _Rounding.halfUp) {
-        if (r.abs() * _i2 >= divisor) q += negative ? -_i1 : _i1;
+
+      switch (mode) {
+        case _Rounding.floor:
+          if (negative) q -= _i1;
+        case _Rounding.ceil:
+          if (!negative) q += _i1;
+        case _Rounding.halfUp:
+          if (r.abs() * _i2 >= divisor) q += negative ? -_i1 : _i1;
+        case _Rounding.halfEven:
+          final cmp = (r.abs() * _i2).compareTo(divisor);
+          if (cmp > 0 || (cmp == 0 && q.isOdd)) q += negative ? -_i1 : _i1;
+        case _Rounding.truncate:
+          // q is already truncated toward zero.
+          break;
       }
-      // _Rounding.truncate: q is already truncated toward zero.
     }
     return Decimal._(q, scale);
   }
@@ -513,4 +543,4 @@ extension IntExt on int {
 }
 
 /// Rounding rule applied when dropping significand digits.
-enum _Rounding { truncate, floor, ceil, halfUp }
+enum _Rounding { truncate, floor, ceil, halfUp, halfEven }
