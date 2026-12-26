@@ -12,9 +12,20 @@ Decimal _rationalReference(Decimal d, int scale, String op) {
     'floor' => scaled.floor(),
     'ceil' => scaled.ceil(),
     'truncate' => scaled.truncate(),
+    'roundHalfEven' => _rationalHalfEven(scaled),
     _ => throw ArgumentError(op),
   };
   return (Rational(applied) / factor).toDecimal();
+}
+
+BigInt _rationalHalfEven(Rational scaled) {
+  final q = scaled.truncate();
+  final remainder = (scaled - Rational(q)).abs();
+  final half = Rational.one / Rational.fromInt(2);
+  if (remainder > half || (remainder == half && q.isOdd)) {
+    return q + (scaled < Rational.zero ? -BigInt.one : BigInt.one);
+  }
+  return q;
 }
 
 Decimal _apply(Decimal d, int scale, String op) => switch (op) {
@@ -22,6 +33,7 @@ Decimal _apply(Decimal d, int scale, String op) => switch (op) {
       'floor' => d.floor(scale: scale),
       'ceil' => d.ceil(scale: scale),
       'truncate' => d.truncate(scale: scale),
+      'roundHalfEven' => d.roundHalfEven(scale: scale),
       _ => throw ArgumentError(op),
     };
 
@@ -50,7 +62,7 @@ void main() {
         '0.1',
         '9.99',
       ];
-      const ops = ['round', 'floor', 'ceil', 'truncate'];
+      const ops = ['round', 'roundHalfEven', 'floor', 'ceil', 'truncate'];
       for (final v in values) {
         final d = Decimal.parse(v);
         for (var scale = -3; scale <= 5; scale++) {
@@ -77,10 +89,25 @@ void main() {
       expect(Decimal.fromInt(120).round(scale: -2), Decimal.fromInt(100));
     });
 
+    test('roundHalfEven ties round to nearest even digit', () {
+      expect(Decimal.parse('2.5').roundHalfEven(), Decimal.fromInt(2));
+      expect(Decimal.parse('3.5').roundHalfEven(), Decimal.fromInt(4));
+      expect(Decimal.parse('-2.5').roundHalfEven(), Decimal.fromInt(-2));
+      expect(Decimal.parse('-3.5').roundHalfEven(), Decimal.fromInt(-4));
+      expect(Decimal.fromInt(25).roundHalfEven(scale: -1), Decimal.fromInt(20));
+      expect(Decimal.fromInt(35).roundHalfEven(scale: -1), Decimal.fromInt(40));
+      expect(
+          Decimal.fromInt(-25).roundHalfEven(scale: -1), Decimal.fromInt(-20));
+      expect(
+          Decimal.fromInt(-35).roundHalfEven(scale: -1), Decimal.fromInt(-40));
+    });
+
     test('scale at or beyond precision is a no-op', () {
       final d = Decimal.parse('1.23');
       expect(d.round(scale: 2), d);
       expect(d.round(scale: 5), d);
+      expect(d.roundHalfEven(scale: 2), d);
+      expect(d.roundHalfEven(scale: 5), d);
       expect(d.floor(scale: 5), d);
       expect(d.ceil(scale: 5), d);
       expect(d.truncate(scale: 5), d);
