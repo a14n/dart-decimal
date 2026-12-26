@@ -1,3 +1,7 @@
+# 3.3.0 (2026-12-26)
+
+- [Add `Decimal.roundHalfEven()` to round half to even (banker's rounding)](https://github.com/a14n/dart-decimal/pull/128)
+
 # 3.2.7 (2026-11-23)
 
 - Fix [toDouble() returns NaN for long fractions and is often not the nearest double](https://github.com/a14n/dart-decimal/issues/126)
