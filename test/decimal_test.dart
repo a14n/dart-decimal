@@ -386,6 +386,13 @@ void main() {
     expectThat(dec('9.96').toStringAsPrecision(2)).equals('10');
     expectThat(dec('999.999').toStringAsPrecision(4)).equals('1000');
     expectThat(dec('0.9999').toStringAsPrecision(3)).equals('1.00');
+    expectThat(dec('9.25').toStringAsPrecision(3)).equals('9.25');
+    expectThat(dec('-9.99').toStringAsPrecision(2)).equals('-10');
+    expectThat(dec('-1234.5').toStringAsPrecision(3)).equals('-1230');
+    expectThat(dec('1.235e1000').toStringAsPrecision(3))
+        .equals('124${'0' * 998}');
+    expectThat(dec('9.99e-1000').toStringAsPrecision(2))
+        .equals('0.${'0' * 998}10');
   });
   test('issue #13', () {
     expectThat(Decimal.parse('21.962962546543768').toString())
