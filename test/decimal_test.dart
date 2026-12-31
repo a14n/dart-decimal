@@ -32,6 +32,47 @@ void main() {
     await expectThat(() => dec('1.')).returnsNormally();
     await expectThat(() => dec('1.0')).returnsNormally();
   });
+  group('exponent limits', () {
+    // On JS an int is a double, which is exact up to 2^53.
+    const isJs = identical(0, 0.0);
+    const max = isJs ? '9007199254740991' : '9223372036854775807';
+    const beforeMax = isJs ? '9007199254740990' : '9223372036854775806';
+    const afterMax = isJs ? '9007199254740992' : '9223372036854775808';
+
+    test('parse', () {
+      for (final n in [
+        '1e$afterMax',
+        '1.5e$afterMax',
+        '1e-$afterMax',
+        '1.5e-$max',
+      ]) {
+        expectThat(() => dec(n)).throwsA<FormatException>();
+        expectThat(Decimal.tryParse(n) == null).isTrue;
+      }
+      expectThat(dec('1e$max') > dec('1e-$max')).isTrue;
+      expectThat(dec('1.5e$max') == dec('15e$beforeMax')).isTrue;
+    });
+    test('shift and multiplication', () {
+      expectThat(() => dec('1e$max').shift(1)).throwsA<RangeError>();
+      expectThat(() => dec('1e-$max').shift(-1)).throwsA<RangeError>();
+      expectThat(() => dec('1e$max') * dec('1e1')).throwsA<RangeError>();
+      expectThat(() => dec('1e-$max') * dec('0.1')).throwsA<RangeError>();
+      expectThat(dec('1e$beforeMax').shift(1) == dec('1e$max')).isTrue;
+      expectThat(dec('1e$beforeMax') * dec('1e1') == dec('1e$max')).isTrue;
+    });
+    test('rounding', () {
+      final belowMinScale = -int.parse(max) - 1;
+      expectThat(() => dec('123e$max').round(scale: belowMinScale))
+          .throwsA<RangeError>();
+    });
+    test('trailing zeros', () async {
+      final a = dec('10e$max');
+      final b = dec('100e$beforeMax');
+      expectThat(a == b).isTrue;
+      expectThat(a.hashCode).equals(b.hashCode);
+      await expectThat(() => a.toString()).throws;
+    });
+  });
   test('get isInteger', () {
     expectThat(dec('1').isInteger).isTrue;
     expectThat(dec('0').isInteger).isTrue;
@@ -54,6 +95,20 @@ void main() {
     expectThat(dec('1') == dec('2.0')).isFalse;
     expectThat(dec('1') != dec('1')).isFalse;
     expectThat(dec('1') != dec('2')).isTrue;
+    expectThat(dec('100') == dec('1e2')).isTrue;
+    expectThat(dec('1${'0' * 30}') == dec('1e30')).isTrue;
+    expectThat(dec('0e1000000') == dec('0.00')).isTrue;
+  });
+  test('hashCode', () {
+    for (final (a, b) in [
+      ('1', '1.0'),
+      ('100', '1e2'),
+      ('-0.5', '-0.500'),
+      ('0', '0e-9007199254740991'),
+      ('1e-1000000', '10e-1000001'),
+    ]) {
+      expectThat(dec(a).hashCode).equals(dec(b).hashCode);
+    }
   });
   test('toString()', () {
     for (final n in [
@@ -87,6 +142,34 @@ void main() {
     expectThat(dec('1').compareTo(dec('1.0'))).equals(0);
     expectThat(dec('1').compareTo(dec('1.1'))).equals(-1);
     expectThat(dec('1').compareTo(dec('0.9'))).equals(1);
+
+    final ascending = [
+      '-1e9007199254740991',
+      '-1e1000000',
+      '-1e30',
+      '-${'9' * 30}',
+      '-10',
+      '-9.99',
+      '-1',
+      '-1e-1000000',
+      '0',
+      '1e-9007199254740991',
+      '1e-1000000',
+      '1',
+      '9.99',
+      '10',
+      '9' * 30,
+      '1e30',
+      '1${'0' * 29}1',
+      '1e1000000',
+      '1e9007199254740991',
+    ].map(dec).toList();
+    for (var i = 0; i < ascending.length; i++) {
+      for (var j = 0; j < ascending.length; j++) {
+        expectThat(ascending[i].compareTo(ascending[j]).sign)
+            .equals(i.compareTo(j));
+      }
+    }
   });
   test('operator +(Decimal other)', () {
     expectThat(dec('1') + dec('1')).equals(dec('2'));
