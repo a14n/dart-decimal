@@ -415,24 +415,20 @@ class Decimal implements Comparable<Decimal> {
       ].join();
     }
 
-    final limit = ten.pow(precision).toDecimal();
-
-    var shift = one;
-    final absValue = abs();
-    var pad = 0;
-    while (absValue * shift < limit) {
-      pad++;
-      shift *= ten;
-    }
-    while (absValue * shift >= limit) {
-      pad--;
-      shift = (shift / ten).toDecimal();
-    }
-    final value = ((this * shift).round() / shift).toDecimal();
+    // The significand has either `estimate` or `estimate + 1` digits. Counting
+    // them with BigInt.toString() is much slower on long significands.
+    final significand = _value.abs();
+    final estimate = (significand.bitLength * ln2 / ln10).floor();
+    final digitCount =
+        significand < _i10.pow(estimate) ? estimate : estimate + 1;
+    // 10^(magnitude - 1) <= abs() < 10^magnitude
+    final magnitude = digitCount - _scale;
+    var pad = precision - magnitude;
+    final value = round(scale: pad);
     // Rounding can carry into a new power of 10 (e.g. `9.99` with precision 2
     // rounds to `10`). That adds an integer digit, so one fewer fractional
     // digit is needed to keep exactly [precision] significant digits.
-    if (value.abs() * shift >= limit) {
+    if (value.abs() >= one.shift(magnitude)) {
       pad--;
     }
     return pad <= 0 ? value.toString() : value.toStringAsFixed(pad);
