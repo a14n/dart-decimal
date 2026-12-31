@@ -27,6 +27,10 @@ const _p10 = [
   1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 ];
 
+// Scales stay within ±[_maxScale], so that negating one never overflows. On JS an
+// [int] is a [double], which is exact up to 2^53; elsewhere the limit is 2^63 - 1.
+const _maxScale = identical(0, 0.0) ? 9007199254740991 : ~(1 << 63);
+
 /// A number that can be exactly written with a finite number of digits in the
 /// decimal system.
 class Decimal implements Comparable<Decimal> {
@@ -61,9 +65,12 @@ class Decimal implements Comparable<Decimal> {
     final group3 = match.group(3);
 
     var value = BigInt.parse('$group1$group2');
-    var scale = group3 == null ? 0 : -int.parse(group3);
-    scale += group2.length;
-    return Decimal._(value, scale);
+    final exponent = group3 == null ? 0 : int.parse(group3);
+    if (exponent.abs() > _maxScale ||
+        !_isScaleDifferenceValid(group2.length, exponent)) {
+      throw FormatException('The exponent of $source is out of range');
+    }
+    return Decimal._(value, group2.length - exponent);
   }
 
   /// Parses [source] as a decimal literal and returns its value as [Decimal], or null if the parsing fails.
@@ -121,8 +128,26 @@ class Decimal implements Comparable<Decimal> {
 
   @override
   int compareTo(Decimal other) {
-    var (d1, d2) = _unifyScale(this, other);
-    return d1._value.compareTo(d2._value);
+    if (_scale == other._scale) return _value.compareTo(other._value);
+    return _scale > other._scale
+        ? _compareToLowerScale(other)
+        : 0 - other._compareToLowerScale(this);
+  }
+
+  // Since `10^n > 2^(3n)`, `this` is closer to zero than a non-zero [other] when
+  // the scales differ by more than a third of the extra bits of `_value`. The
+  // sign of [other] then gives the result without computing `10^scaleDiff`. For
+  // close scales computing it is cheaper than reading the bit lengths.
+  int _compareToLowerScale(Decimal other) {
+    final scaleDiff = _scale - other._scale;
+    // A negative difference is an overflow: the scales are extremely far apart.
+    if (scaleDiff < 0 ||
+        scaleDiff > 20 &&
+            scaleDiff > (_value.bitLength - other._value.bitLength) ~/ 3) {
+      final otherSign = other._value.sign;
+      return otherSign == 0 ? _value.sign : -otherSign;
+    }
+    return _value.compareTo(other._value * _i10.pow(scaleDiff));
   }
 
   /// Addition operator.
@@ -136,7 +161,7 @@ class Decimal implements Comparable<Decimal> {
 
   /// Multiplication operator.
   Decimal operator *(Decimal other) =>
-      Decimal._(_value * other._value, _scale + other._scale);
+      Decimal._(_value * other._value, _subtractScale(_scale, -other._scale));
 
   /// Euclidean modulo operator.
   ///
@@ -262,6 +287,9 @@ class Decimal implements Comparable<Decimal> {
   // given rounding [mode], so there is no [Rational] and no gcd on this path.
   Decimal _roundToScale(int scale, _Rounding mode) {
     if (scale >= _scale) return this;
+    if (scale < -_maxScale) {
+      throw RangeError('The exponent of the result is out of range');
+    }
     final divisor = _i10.pow(_scale - scale);
     var q = _value ~/ divisor;
     final r = _value.remainder(divisor);
@@ -297,7 +325,7 @@ class Decimal implements Comparable<Decimal> {
   /// x.shift(1); // 1234.567
   /// x.shift(-1); // 12.34567
   /// ```
-  Decimal shift(int value) => Decimal._(_value, _scale - value);
+  Decimal shift(int value) => Decimal._(_value, _subtractScale(_scale, value));
 
   /// Clamps `this` to be in the range [lowerLimit]-[upperLimit].
   Decimal clamp(Decimal lowerLimit, Decimal upperLimit) => this < lowerLimit
@@ -443,6 +471,15 @@ class Decimal implements Comparable<Decimal> {
   /// Returns [Rational.one] if the [exponent] equals `0`.
   Rational pow(int exponent) => _rational.pow(exponent);
 
+  // Whether `a - b` stays within ±[_maxScale], checked without overflowing.
+  static bool _isScaleDifferenceValid(int a, int b) =>
+      b > 0 ? a >= b - _maxScale : a <= b + _maxScale;
+
+  @pragma('vm:prefer-inline')
+  static int _subtractScale(int a, int b) => _isScaleDifferenceValid(a, b)
+      ? a - b
+      : throw RangeError('The exponent of the result is out of range');
+
   static (Decimal, Decimal) _unifyScale(Decimal d1, Decimal d2) {
     var s1 = d1._scale;
     var s2 = d2._scale;
@@ -454,10 +491,10 @@ class Decimal implements Comparable<Decimal> {
   }
 
   late final Decimal _rescaled = () {
-    if (this == Decimal.zero) return Decimal.zero;
+    if (_value == _i0) return Decimal.zero;
     var d = this;
     while (true) {
-      if (d._value % _i10 == _i0) {
+      if (d._value % _i10 == _i0 && d._scale > -_maxScale) {
         d = Decimal._(d._value ~/ _i10, d._scale - 1);
       } else {
         break;
